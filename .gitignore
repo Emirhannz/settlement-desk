@@ -1,0 +1,21 @@
+# Java and Spring Boot
+target/
+*.class
+*.log
+
+# React and Node.js
+node_modules/
+dist/
+dist-ssr/
+coverage/
+
+# Local configuration
+.env
+.env.*
+!.env.example
+
+# Editor and operating system files
+.idea/
+.vscode/
+*.iml
+.DS_Store
