@@ -19,8 +19,10 @@ jobs:
       SETTLEMENT_E2E_INTEGRATIONS: '1'
       PLAYWRIGHT_BASE_URL: http://127.0.0.1:18080
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
           cache: npm
@@ -29,7 +31,7 @@ jobs:
       - name: Build the existing demo images
         run: |
           docker compose --env-file .env.example --project-name settlement-ci --profile integrations build
-          docker pull postgres:18.7
+          docker pull --platform linux/amd64 postgres:18.7
 
       - name: Create a disposable Kubernetes cluster
         uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
@@ -43,9 +45,13 @@ jobs:
       - name: Load images and deploy the isolated test application
         shell: bash
         run: |
-          kind load docker-image --name settlement-ci \
+          # Export only the runner architecture so the archive contains every referenced layer.
+          images=$(mktemp "$RUNNER_TEMP/settlement-images.XXXXXX")
+          trap 'rm -f "$images"' EXIT
+          docker image save --platform linux/amd64 --output "$images" \
             settlement-ci-backend:latest settlement-ci-frontend:latest \
             settlement-ci-legacy-soap:latest settlement-ci-bank-rest:latest postgres:18.7
+          kind load image-archive "$images" --name settlement-ci
 
           kube=(kubectl --context kind-settlement-ci --namespace settlement-ci)
           "${kube[@]}" apply -f deploy/kubernetes/ci/namespace.yaml
@@ -114,7 +120,7 @@ jobs:
           fi
       - name: Upload test diagnostics
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: kubernetes-test-diagnostics
           path: |
