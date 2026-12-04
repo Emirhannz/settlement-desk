@@ -1,0 +1,2 @@
+recordType,accountCode,statementDate,entryId,payoutReference,bookedDate,direction,amountMinor,currency,detailCount
+STATEMENT,DEMO-TRY-01,2026-12-02,,,,,,TRY,0

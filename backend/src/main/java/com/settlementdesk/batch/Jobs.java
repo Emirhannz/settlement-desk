@@ -1,5 +1,7 @@
 package com.settlementdesk.batch;
 
+import com.settlementdesk.banking.BankChecks;
+import com.settlementdesk.banking.BankStatements;
 import com.settlementdesk.ingestion.CsvContract;
 import com.settlementdesk.ingestion.ImportService;
 import com.settlementdesk.ingestion.ImportWriter;
@@ -119,6 +121,24 @@ class Jobs {
             engine.publish(workId(context.getStepContext().getJobParameters().get("workId")));
             return RepeatStatus.FINISHED;
         }, tx).build();
+    }
+
+    @Bean
+    Job bankImportJob(JobRepository repo, @Qualifier("batchTx") JdbcTransactionManager tx, BankStatements statements) {
+        var step = new StepBuilder("processBankImport", repo).tasklet((contribution, context) -> {
+            statements.process(workId(context.getStepContext().getJobParameters().get("workId")));
+            return RepeatStatus.FINISHED;
+        }, tx).build();
+        return new JobBuilder("bankImportJob", repo).start(step).build();
+    }
+
+    @Bean
+    Job bankReconciliationJob(JobRepository repo, @Qualifier("batchTx") JdbcTransactionManager tx, BankChecks checks) {
+        var step = new StepBuilder("processBankCheck", repo).tasklet((contribution, context) -> {
+            checks.process(workId(context.getStepContext().getJobParameters().get("workId")));
+            return RepeatStatus.FINISHED;
+        }, tx).build();
+        return new JobBuilder("bankReconciliationJob", repo).start(step).build();
     }
 
     private static UUID workId(Object parameter) {

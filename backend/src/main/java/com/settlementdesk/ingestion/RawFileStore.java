@@ -5,6 +5,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
@@ -29,13 +30,30 @@ public class RawFileStore {
         return root.resolve(id + ".csv");
     }
 
+    public Path resolveCamt(UUID id) {
+        return root.resolve(id + ".xml");
+    }
+
+    public String storeCamt(UUID id, InputStream input) throws IOException {
+        return store(resolveCamt(id), null, input);
+    }
+
     public String store(UUID id, String source, MultipartFile file) throws IOException {
+        try (var input = file.getInputStream()) {
+            return store(id, contract.header(source), input);
+        }
+    }
+
+    public String store(UUID id, String expectedHeader, InputStream input) throws IOException {
+        return store(resolve(id), expectedHeader, input);
+    }
+
+    private String store(Path destination, String expectedHeader, InputStream input) throws IOException {
         Files.createDirectories(root);
         Path temp = Files.createTempFile(root, "upload-", ".tmp");
         var hash = CsvContract.digest();
         try {
-            try (var input = file.getInputStream();
-                 var channel = FileChannel.open(temp, StandardOpenOption.WRITE)) {
+            try (var channel = FileChannel.open(temp, StandardOpenOption.WRITE)) {
                 byte[] buffer = new byte[16 * 1024];
                 int length;
                 while ((length = input.read(buffer)) != -1) {
@@ -47,15 +65,15 @@ public class RawFileStore {
                 }
                 channel.force(true);
             }
-            validateHeader(temp, source);
-            Files.move(temp, resolve(id), StandardCopyOption.ATOMIC_MOVE);
+            if (expectedHeader != null) validateHeader(temp, expectedHeader);
+            Files.move(temp, destination, StandardCopyOption.ATOMIC_MOVE);
             return HexFormat.of().formatHex(hash.digest());
         } finally {
             Files.deleteIfExists(temp);
         }
     }
 
-    private void validateHeader(Path temp, String source) throws IOException {
+    private void validateHeader(Path temp, String expectedHeader) throws IOException {
         try (var reader = Files.newBufferedReader(temp, StandardCharsets.UTF_8)) {
             char[] head = new char[1024];
             int length = 0;
@@ -70,9 +88,11 @@ public class RawFileStore {
             if (actual.startsWith("\uFEFF")) {
                 actual = actual.substring(1);
             }
-            if (!contract.header(source).equals(actual)) {
+            if (!expectedHeader.equals(actual)) {
                 throw new IllegalArgumentException("CSV başlığı seçilen dosya kaynağıyla uyuşmuyor.");
             }
+        } catch (java.nio.charset.CharacterCodingException e) {
+            throw new IllegalArgumentException("CSV dosyası UTF-8 biçiminde olmalı.");
         }
     }
 

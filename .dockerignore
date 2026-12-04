@@ -1,0 +1,9 @@
+.git
+**/.env
+**/target
+**/data
+**/node_modules
+**/dist
+**/bin
+**/obj
+raporlar

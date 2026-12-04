@@ -28,6 +28,13 @@ server:
       cookie:
         same-site: lax
 management:
+  tracing:
+    sampling:
+      probability: 0.0
+  otlp:
+    metrics:
+      export:
+        enabled: false
   endpoints:
     web:
       exposure:
@@ -36,5 +43,8 @@ app:
   raw-dir: ${APP_RAW_DIR:./data/raw}
   operator-password: ${APP_OPERATOR_PASSWORD}
   reviewer-password: ${APP_REVIEWER_PASSWORD}
-  worker-delay: 750
+  worker-delay: ${APP_BATCH_POLL_MS:750}
   chunk-size: 500
+  integration:
+    soap-url: ${APP_INTEGRATION_SOAP_URL:}
+    bank-url: ${APP_INTEGRATION_BANK_URL:}

@@ -13,6 +13,7 @@ export interface ImportRecord {
   source: Source;
   reportDate: string;
   filename: string;
+  origin: 'CSV' | 'SOAP';
   status: JobStatus;
   totalRows: number;
   acceptedRows: number;
@@ -139,4 +140,65 @@ export function datePlusDays(date: string, days: number): string {
   if (Number.isNaN(utc.getTime())) return '';
   utc.setUTCDate(utc.getUTCDate() + days);
   return utc.toISOString().slice(0, 10);
+}
+
+export type BankOutcome = 'WAITING' | 'VERIFIED' | 'VERIFIED_LATE' | 'MISSING' | 'MISMATCH' | 'AMBIGUOUS' | 'UNRESOLVED_REFERENCE';
+
+export interface BankStatement {
+  id: string;
+  statementDate: string;
+  accountCode: string;
+  filename: string;
+  origin: 'CSV' | 'REST' | 'CAMT053';
+  status: JobStatus;
+  entryCount: number | null;
+  validationError: string | null;
+  error: string | null;
+}
+
+export interface BankRun {
+  id: string;
+  providerImportId: string;
+  payoutReference: string;
+  payoutDate: string;
+  providerLine: number;
+  providerFilename: string;
+  reportedMinor: string;
+  bankMinor: string | null;
+  differenceMinor: string | null;
+  outcome: BankOutcome | null;
+  status: JobStatus;
+  error: string | null;
+}
+
+export interface BankEvidence {
+  filename: string;
+  origin: BankStatement['origin'];
+  lineNumber: number;
+  entryId: string;
+  payoutReference: string | null;
+  bookedDate: string;
+  amountMinor: string;
+}
+
+export interface BankRunDetail {
+  run: BankRun;
+  evidence: BankEvidence[];
+  statements: Pick<BankStatement, 'id' | 'statementDate' | 'filename' | 'origin'>[];
+}
+
+export interface BankCase {
+  id: string;
+  payoutReference: string;
+  runId: string;
+  status: CaseStatus;
+  version: number;
+  outcome: BankOutcome;
+}
+
+export interface BankCaseDetail {
+  item: BankCase;
+  run: BankRun;
+  evidence: BankEvidence[];
+  history: (CaseHistory & { runId: string })[];
 }

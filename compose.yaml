@@ -23,6 +23,8 @@ services:
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
       APP_RAW_DIR: /data/raw
+      APP_INTEGRATION_SOAP_URL: ${APP_INTEGRATION_SOAP_URL:-}
+      APP_INTEGRATION_BANK_URL: ${APP_INTEGRATION_BANK_URL:-}
       APP_OPERATOR_PASSWORD: ${APP_OPERATOR_PASSWORD:?Set APP_OPERATOR_PASSWORD in .env}
       APP_REVIEWER_PASSWORD: ${APP_REVIEWER_PASSWORD:?Set APP_REVIEWER_PASSWORD in .env}
     volumes:
@@ -40,6 +42,23 @@ services:
         condition: service_healthy
     ports:
       - "127.0.0.1:${APP_PORT:-8080}:8080"
+
+  legacy-soap:
+    profiles: [integrations]
+    build:
+      context: .
+      dockerfile: legacy-soap/Dockerfile
+    environment:
+      LEGACY_BIND_ADDRESS: 0.0.0.0
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8081/ws/settlement.wsdl"]
+      interval: 3s
+      timeout: 5s
+      retries: 30
+
+  bank-rest:
+    profiles: [integrations]
+    build: ./bank-rest
 
 volumes:
   pgdata:

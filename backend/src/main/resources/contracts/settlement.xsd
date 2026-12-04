@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           xmlns:tns="urn:settlement-desk:provider:v1" targetNamespace="urn:settlement-desk:provider:v1"
+           elementFormDefault="qualified">
+  <xs:element name="GetSettlementReportRequest">
+    <xs:complexType><xs:sequence>
+      <xs:element name="accountCode" type="xs:string"/>
+      <xs:element name="reportDate" type="xs:date"/>
+    </xs:sequence></xs:complexType>
+  </xs:element>
+  <xs:element name="GetSettlementReportResponse">
+    <xs:complexType><xs:sequence>
+      <xs:element name="accountCode" type="xs:string"/>
+      <xs:element name="reportDate" type="xs:date"/>
+      <xs:element name="reportId" type="xs:string"/>
+      <xs:element name="detailCount" type="xs:nonNegativeInteger"/>
+      <xs:element name="row" type="tns:Movement" minOccurs="1" maxOccurs="unbounded"/>
+    </xs:sequence></xs:complexType>
+  </xs:element>
+  <xs:complexType name="Movement"><xs:sequence>
+    <xs:element name="merchantId" type="xs:string"/>
+    <xs:element name="branchCode" type="xs:string"/>
+    <xs:element name="movementId" type="xs:string"/>
+    <xs:element name="paymentReference" type="xs:string"/>
+    <xs:element name="originalPaymentReference" type="xs:string"/>
+    <xs:element name="type" type="xs:string"/>
+    <xs:element name="occurredAt" type="xs:dateTime"/>
+    <xs:element name="amountMinor" type="xs:positiveInteger"/>
+    <xs:element name="currency" type="xs:string"/>
+    <xs:element name="payoutId" type="xs:string"/>
+  </xs:sequence></xs:complexType>
+</xs:schema>

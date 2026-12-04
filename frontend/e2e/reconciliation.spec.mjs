@@ -23,6 +23,7 @@ async function upload(page, file, source, date) {
   await page.getByRole('button', { name: 'Dosyayı yükle' }).click();
   await page.waitForURL(/\/imports\/[^/]+/);
   await expect(page.getByText('Tamamlandı', { exact: true }).first()).toBeVisible();
+  return page.getByRole('heading', { level: 1 }).innerText();
 }
 
 async function reconcile(page, providers) {
@@ -42,15 +43,15 @@ async function reconcile(page, providers) {
 test('750 TRY is traced from missing settlement to reviewed source evidence', async ({ page, browser }) => {
   await login(page, 'operator');
   await upload(page, pos, 'POS', '2026-12-01');
-  await upload(page, first, 'PROVIDER', '2026-12-02');
-  await reconcile(page, [first]);
+  const firstFilename = await upload(page, first, 'PROVIDER', '2026-12-02');
+  await reconcile(page, [firstFilename]);
   await expect(page.getByText('İlgili kaynak satırı bulunamadı.')).toBeVisible();
   await expect(page.getByText(/750,00/).first()).toBeVisible();
 
-  await upload(page, later, 'PROVIDER', '2026-12-03');
-  await reconcile(page, [first, later]);
+  const laterFilename = await upload(page, later, 'PROVIDER', '2026-12-03');
+  await reconcile(page, [firstFilename, laterFilename]);
   await expect(page.getByText('Sonraki ödeme raporunda kanıt bulundu.', { exact: false }).first()).toBeVisible();
-  await expect(page.getByText(later, { exact: true })).toBeVisible();
+  await expect(page.getByText(laterFilename, { exact: true })).toBeVisible();
   const casePath = new URL(page.url()).pathname;
 
   const reviewer = await browser.newContext();
@@ -64,4 +65,32 @@ test('750 TRY is traced from missing settlement to reviewed source evidence', as
   } finally {
     await reviewer.close();
   }
+});
+
+test('invalid CSV shows why it cannot be reconciled and reopens the same import', async ({ page }) => {
+  await login(page, 'operator');
+  async function submitInvalid() {
+    await page.goto('/imports');
+    await page.getByLabel('Rapor tarihi', { exact: true }).fill('2026-12-05');
+    await page.getByLabel('CSV dosyası', { exact: true }).setInputFiles(
+      fileURLToPath(new URL('../../samples/edge/invalid-pos.csv', import.meta.url)),
+    );
+    await page.getByRole('button', { name: 'Dosyayı yükle' }).click();
+    await page.waitForURL(/\/imports\/[^/]+/);
+  }
+
+  await submitInvalid();
+  await expect(page.getByText('Kontrol tamamlandı', { exact: true })).toBeVisible();
+  await expect(page.getByText('Mutabakata uygun değil', { exact: true })).toBeVisible();
+  await expect(page.getByText('Karantinaya alınan geçerli satır', { exact: true })).toBeVisible();
+  await expect(page.getByText('INVALID_AMOUNT', { exact: true })).toBeVisible();
+  await expect(page.getByText('MISSING_ORIGINAL_REFERENCE', { exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Yeni mutabakat', exact: true })).toBeHidden();
+  const importPath = new URL(page.url()).pathname;
+
+  await submitInvalid();
+  await expect(page.getByText('Bu dosya zaten yüklenmişti. Önceki sonuç açıldı.')).toBeVisible();
+  expect(new URL(page.url()).pathname).toBe(importPath);
+  await page.goto('/imports');
+  await expect(page.getByText('invalid-pos.csv', { exact: true })).toHaveCount(1);
 });

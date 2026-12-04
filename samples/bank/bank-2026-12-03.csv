@@ -1,0 +1,3 @@
+recordType,accountCode,statementDate,entryId,payoutReference,bookedDate,direction,amountMinor,currency,detailCount
+ENTRY,DEMO-TRY-01,2026-12-03,BANK-1203-01,HAKEDIS-20261202,2026-12-03,CREDIT,9475000,TRY,
+STATEMENT,DEMO-TRY-01,2026-12-03,,,,,,TRY,1

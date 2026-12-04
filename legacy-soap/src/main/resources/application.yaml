@@ -1,0 +1,9 @@
+server:
+  address: ${LEGACY_BIND_ADDRESS:127.0.0.1}
+  port: 8081
+spring:
+  webservices:
+    path: /ws
+    servlet:
+      init:
+        transformWsdlLocations: "true"

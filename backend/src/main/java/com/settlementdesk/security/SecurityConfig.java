@@ -35,8 +35,11 @@ class SecurityConfig {
                 .requestMatchers("/actuator/health", "/api/v1/auth/csrf", "/api/v1/auth/login", "/error").permitAll()
                 .requestMatchers("/actuator/**").hasRole("REVIEWER")
                 .requestMatchers(HttpMethod.POST, "/api/v1/cases/*/decisions", "/api/v1/review-cases/*/decisions",
+                    "/api/v1/bank-cases/*/decisions", "/api/v1/bank-imports/*/retry", "/api/v1/bank-runs/*/retry",
                     "/api/v1/imports/*/retry", "/api/v1/runs/*/retry", "/api/v1/reconciliation-runs/*/retry")
                     .hasRole("REVIEWER")
+                .requestMatchers(HttpMethod.POST, "/api/v1/imports", "/api/v1/runs", "/api/v1/reconciliation-runs",
+                    "/api/v1/bank-imports", "/api/v1/bank-runs", "/api/v1/integrations/**").hasAnyRole("OPERATOR", "REVIEWER")
                 .requestMatchers("/api/v1/**").authenticated()
                 .anyRequest().denyAll())
             .csrf(csrf -> csrf.csrfTokenRepository(new HttpSessionCsrfTokenRepository()))

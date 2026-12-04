@@ -41,7 +41,20 @@ public class CsvContract {
                 if (records.size() != 1) {
                     return StageRow.rejected(lineNumber, "INVALID_CSV", "Satır tek bir CSV kaydı içermeli.");
                 }
-                return validated(source, lineNumber, records.getFirst());
+                var record = records.getFirst();
+                if (record.size() == ("PROVIDER".equals(source) ? 11 : 10)) {
+                    if (!record.get(8).matches("[0-9]{1,13}") || Long.parseLong(record.get(8)) <= 0
+                            || Long.parseLong(record.get(8)) > ENTRY_LIMIT) {
+                        return StageRow.rejected(lineNumber, "INVALID_AMOUNT", "Tutar geçerli bir pozitif kuruş değeri olmalı.");
+                    }
+                    if (!"TRY".equals(record.get(9))) {
+                        return StageRow.rejected(lineNumber, "UNSUPPORTED_CURRENCY", "Bu kaynakta yalnızca TRY desteklenir.");
+                    }
+                    if ("REFUND".equals(record.get(6)) && record.get(5).isBlank()) {
+                        return StageRow.rejected(lineNumber, "MISSING_ORIGINAL_REFERENCE", "İadenin bağlı olduğu satış referansı eksik.");
+                    }
+                }
+                return validated(source, lineNumber, record);
             }
         } catch (IOException | IllegalArgumentException e) {
             return StageRow.rejected(lineNumber, "INVALID_ROW", "CSV biçimi veya bir alanın değeri geçersiz.");

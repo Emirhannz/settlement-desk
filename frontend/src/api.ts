@@ -1,4 +1,4 @@
-import type { Id, ImportError, ImportRecord, ReviewCase, RunRecord, Session, Source } from './model';
+import type { BankCase, BankCaseDetail, BankRun, BankRunDetail, BankStatement, Id, ImportError, ImportRecord, ReviewCase, RunRecord, Session, Source } from './model';
 
 const base = '/api/v1';
 
@@ -39,14 +39,24 @@ async function request<T>(path: string, options?: RequestInit, readHeaders?: (he
   return response.json() as Promise<T>;
 }
 
-async function write<T>(path: string, options: RequestInit): Promise<T> {
+async function write<T>(path: string, options: RequestInit, readHeaders?: (headers: Headers) => void): Promise<T> {
   const csrf = await request<{ headerName: string; token: string }>('/auth/csrf');
   const headers = new Headers(options.headers);
   headers.set(csrf.headerName, csrf.token);
-  return request<T>(path, { ...options, headers });
+  return request<T>(path, { ...options, headers }, readHeaders);
 }
 
 const address = (type: string, id: Id) => `/${type}/${encodeURIComponent(String(id))}`;
+
+const jsonPost = (value: unknown): RequestInit => ({
+  method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(value),
+});
+
+async function submitImport<T>(path: string, options: RequestInit) {
+  let reused = false;
+  const item = await write<T>(path, options, (headers) => { reused = headers.get('X-Import-Reused') === 'true'; });
+  return { item, reused };
+}
 
 export const api = {
   session: () => request<Session>('/auth/session'),
@@ -63,8 +73,33 @@ export const api = {
     body.set('file', file);
     body.set('source', source);
     body.set('reportDate', reportDate);
-    return write<ImportRecord>('/imports', { method: 'POST', body });
+    return submitImport<ImportRecord>('/imports', { method: 'POST', body });
   },
+  integrations: (signal?: AbortSignal) => request<{ soap: boolean; bankRest: boolean }>('/integrations', { signal }),
+  pullProvider: (date: string) => submitImport<ImportRecord>('/integrations/provider-report', jsonPost({ date })),
+  pullBank: (date: string) => submitImport<BankStatement>('/integrations/bank-statement', jsonPost({ date })),
+  uploadBank: (file: File, statementDate: string, format: 'CSV' | 'CAMT053') => {
+    const body = new FormData();
+    body.set('file', file);
+    body.set('statementDate', statementDate);
+    body.set('format', format);
+    return submitImport<BankStatement>('/bank-imports', { method: 'POST', body });
+  },
+  bankImports: (signal?: AbortSignal) => request<BankStatement[]>('/bank-imports?limit=100', { signal }),
+  bankImport: (id: Id, signal?: AbortSignal) => request<BankStatement>(address('bank-imports', id), { signal }),
+  retryBankImport: (id: Id) => write<BankStatement>(address('bank-imports', id) + '/retry', { method: 'POST' }),
+  bankRuns: (signal?: AbortSignal) => request<BankRun[]>('/bank-runs', { signal }),
+  bankRun: (id: Id, signal?: AbortSignal) => request<BankRunDetail>(address('bank-runs', id), { signal }),
+  createBankRun: (providerImportId: string, statementIds: string[]) =>
+    write<BankRun>('/bank-runs', jsonPost({ providerImportId, statementIds })),
+  retryBankRun: (id: Id) => write<BankRun>(address('bank-runs', id) + '/retry', { method: 'POST' }),
+  bankCases: (signal?: AbortSignal) => request<BankCase[]>('/bank-cases', { signal }),
+  bankCase: (id: Id, signal?: AbortSignal) => request<BankCaseDetail>(address('bank-cases', id), { signal }),
+  closeBankCase: (id: Id, version: number, reason: string) =>
+    write<BankCaseDetail>(address('bank-cases', id) + '/decisions', {
+      ...jsonPost({ reason }),
+      headers: { 'Content-Type': 'application/json', 'If-Match': `"${version}"` },
+    }),
   retryImport: (id: Id) => write<ImportRecord>(address('imports', id) + '/retry', { method: 'POST' }),
   runs: (signal?: AbortSignal) => request<RunRecord[]>('/runs', { signal }),
   run: (id: Id, signal?: AbortSignal) => request<RunRecord>(address('runs', id), { signal }),

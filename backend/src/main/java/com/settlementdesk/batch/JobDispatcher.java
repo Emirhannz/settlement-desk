@@ -1,7 +1,9 @@
 package com.settlementdesk.batch;
 
+import com.settlementdesk.telemetry.WorkTracing;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
+import io.opentelemetry.api.trace.StatusCode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.batch.core.BatchStatus;
@@ -29,23 +31,32 @@ public class JobDispatcher {
     private final JobOperator operator;
     private final Job importJob;
     private final Job reconciliationJob;
+    private final Job bankImportJob;
+    private final Job bankReconciliationJob;
     private final MeterRegistry meters;
+    private final WorkTracing tracing;
     private volatile boolean ready;
 
     public JobDispatcher(JdbcClient sql, JobRepository jobs, JobOperator operator,
                          @Qualifier("importJob") Job importJob,
-                         @Qualifier("reconciliationJob") Job reconciliationJob, MeterRegistry meters) {
+                         @Qualifier("reconciliationJob") Job reconciliationJob,
+                         @Qualifier("bankImportJob") Job bankImportJob,
+                         @Qualifier("bankReconciliationJob") Job bankReconciliationJob, MeterRegistry meters,
+                         WorkTracing tracing) {
         this.sql = sql;
         this.jobs = jobs;
         this.operator = operator;
         this.importJob = importJob;
         this.reconciliationJob = reconciliationJob;
+        this.bankImportJob = bankImportJob;
+        this.bankReconciliationJob = bankReconciliationJob;
         this.meters = meters;
+        this.tracing = tracing;
     }
 
     @EventListener(ApplicationReadyEvent.class)
     void inspectPreviousProcess() {
-        var abandoned = sql.sql("SELECT id, kind FROM work_item WHERE status = 'RUNNING'")
+        var abandoned = sql.sql("SELECT id, kind, traceparent, 0::bigint AS queue_millis FROM work_item WHERE status = 'RUNNING'")
             .query(Work.class).list();
         for (var work : abandoned) {
             JobExecution latest = latest(work);
@@ -67,11 +78,13 @@ public class JobDispatcher {
         // The backend is deployed as one worker replica. The atomic claim also protects overlapping dispatch calls.
         sql.sql("""
             WITH next AS (
-              SELECT id FROM work_item WHERE status = 'QUEUED'
+              SELECT id, updated_at AS enqueued_at FROM work_item WHERE status = 'QUEUED'
               ORDER BY created_at,id FOR UPDATE SKIP LOCKED LIMIT 1
             )
             UPDATE work_item w SET status = 'RUNNING', updated_at = clock_timestamp(), error = NULL
-            FROM next WHERE next.id = w.id RETURNING w.id,w.kind
+            FROM next WHERE next.id = w.id
+            RETURNING w.id,w.kind,w.traceparent,
+                (extract(epoch FROM w.updated_at - next.enqueued_at) * 1000)::bigint AS queue_millis
             """).query(Work.class).optional().ifPresent(this::execute);
     }
 
@@ -88,7 +101,8 @@ public class JobDispatcher {
     private void execute(Work work) {
         Timer.Sample sample = Timer.start(meters);
         String outcome = "FAILED";
-        try {
+        var span = tracing.start(work.id(), work.kind(), work.traceparent(), work.queueMillis());
+        try (var scope = span.makeCurrent()) {
             JobExecution previous = latest(work);
             if (previous == null) {
                 operator.start(job(work), parameters(work.id()));
@@ -115,6 +129,9 @@ public class JobDispatcher {
             LOG.error("Work {} could not execute", work.id(), ex);
             setStatus(work.id(), "FAILED", "İş tamamlanamadı. Kaynağı ve iş günlüklerini kontrol edin.");
         } finally {
+            span.setAttribute("settlement.work.outcome", outcome);
+            if ("FAILED".equals(outcome)) span.setStatus(StatusCode.ERROR);
+            span.end();
             sample.stop(meters.timer("settlement.jobs.duration", "kind", work.kind(), "outcome", outcome));
             meters.counter("settlement.jobs.results", "kind", work.kind(), "outcome", outcome).increment();
         }
@@ -149,7 +166,13 @@ public class JobDispatcher {
     }
 
     private Job job(Work work) {
-        return work.kind().equals("IMPORT") ? importJob : reconciliationJob;
+        return switch (work.kind()) {
+            case "IMPORT" -> importJob;
+            case "RECONCILIATION" -> reconciliationJob;
+            case "BANK_IMPORT" -> bankImportJob;
+            case "BANK_RECONCILIATION" -> bankReconciliationJob;
+            default -> throw new IllegalArgumentException("Unknown job type " + work.kind());
+        };
     }
 
     private void setStatus(UUID id, String status, String error) {
@@ -159,6 +182,6 @@ public class JobDispatcher {
             """).param("id", id).param("status", status).param("error", error).update();
     }
 
-    record Work(UUID id, String kind) {}
+    record Work(UUID id, String kind, String traceparent, long queueMillis) {}
     record ImportCounts(int totalRows, int acceptedRows, int rejectedRows, int duplicateRows) {}
 }

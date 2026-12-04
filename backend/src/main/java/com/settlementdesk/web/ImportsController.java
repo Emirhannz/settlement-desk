@@ -30,8 +30,12 @@ public class ImportsController {
     @PostMapping
     ResponseEntity<ImportService.ImportView> upload(@RequestParam String source, @RequestParam LocalDate reportDate,
                                                      @RequestParam MultipartFile file) throws IOException {
-        var view = service.upload(source, reportDate, file);
-        return ResponseEntity.accepted().header("Location", "/api/v1/imports/" + view.id()).body(view);
+        return imported(service.upload(source, reportDate, file));
+    }
+
+    static ResponseEntity<ImportService.ImportView> imported(ImportService.Submission submission) {
+        return ResponseEntity.accepted().header("Location", "/api/v1/imports/" + submission.view().id())
+            .header("X-Import-Reused", Boolean.toString(submission.reused())).body(submission.view());
     }
 
     @GetMapping

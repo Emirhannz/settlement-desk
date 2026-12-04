@@ -173,6 +173,8 @@ class SettlementDeskApiTest {
         var errorLines = StreamSupport.stream(errors.spliterator(), false)
             .map(error -> error.path("lineNumber").asInt()).toList();
         assertThat(errorLines).containsExactlyInAnyOrder(3, 4);
+        var codes = StreamSupport.stream(errors.spliterator(), false).map(error -> error.path("code").asText()).toList();
+        assertThat(codes).containsExactlyInAnyOrder("INVALID_AMOUNT", "MISSING_ORIGINAL_REFERENCE");
     }
 
     @Test
@@ -195,6 +197,81 @@ class SettlementDeskApiTest {
         assertMoney(equalTotals, "differenceMinor", 0);
         assertThat(equalTotals.path("matchedCount").asInt()).isZero();
         assertThat(equalTotals.path("caseCount").asInt()).isEqualTo(2);
+    }
+
+    @Test
+    void verifiesBankCoverageAndKeepsSeparateVersionedEvidence() throws Exception {
+        var operator = login("operator", OPERATOR_PASSWORD);
+        var reviewer = login("reviewer", REVIEWER_PASSWORD);
+        String provider = operator.upload("PROVIDER", FIRST_REPORT, FIRST_FIXTURE).path("id").asText();
+
+        String dayOne = operator.bankStatement(FIRST_REPORT, "bank-2026-12-02.csv");
+        String empty = operator.bankStatement(LATER_REPORT, "bank-2026-12-03-empty.csv");
+        String mismatch = operator.bankStatement(LATER_REPORT, "bank-2026-12-03-mismatch.csv");
+        String ambiguous = operator.bankStatement(LATER_REPORT, "bank-2026-12-03-ambiguous.csv");
+        String correct = operator.bankStatement(LATER_REPORT, "bank-2026-12-03.csv");
+        String late = operator.bankStatement("2026-12-04", "bank-2026-12-04-late.csv");
+
+        assertThat(operator.bankCheck(provider, dayOne).path("run").path("outcome").asText()).isEqualTo("WAITING");
+        assertThat(operator.json(operator.get("/bank-cases"), 200).size()).isZero();
+        assertThat(operator.bankCheck(provider, dayOne, empty).path("run").path("outcome").asText()).isEqualTo("MISSING");
+        var initial = operator.json(operator.get("/bank-cases"), 200);
+        assertThat(initial.size()).isEqualTo(1);
+        String path = "/bank-cases/" + initial.get(0).path("id").asText();
+
+        var discrepancy = operator.bankCheck(provider, dayOne, mismatch).path("run");
+        assertThat(discrepancy.path("outcome").asText()).isEqualTo("MISMATCH");
+        assertMoney(discrepancy, "differenceMinor", 25_000L);
+        var uncertain = operator.bankCheck(provider, dayOne, ambiguous);
+        assertThat(uncertain.path("run").path("outcome").asText()).isEqualTo("AMBIGUOUS");
+        assertThat(uncertain.path("evidence").size()).isEqualTo(2);
+        assertThat(operator.bankCheck(provider, dayOne, empty, late).path("run").path("outcome").asText())
+            .isEqualTo("VERIFIED_LATE");
+
+        var verified = operator.bankCheck(provider, dayOne, correct);
+        assertThat(verified.path("run").path("outcome").asText()).isEqualTo("VERIFIED");
+        assertThat(verified.path("evidence").get(0).path("entryId").asText()).isEqualTo("BANK-1203-01");
+        assertThat(verified.path("statements").size()).isEqualTo(2);
+        assertThat(operator.bankCheck(provider, correct, dayOne).path("run").path("id").asText())
+            .isEqualTo(verified.path("run").path("id").asText());
+
+        var view = operator.get(path);
+        String version = view.headers().firstValue("ETag").orElseThrow();
+        assertThat(operator.json(view, 200).path("item").path("status").asText()).isEqualTo("EVIDENCE_FOUND");
+        var headers = Map.of("If-Match", version);
+        var reason = Map.of("reason", "Banka kapanış belgesi doğrulandı.");
+        operator.post(path + "/decisions", reason, headers, 403);
+        var closed = reviewer.post(path + "/decisions", reason, headers, 200);
+        assertThat(closed.path("item").path("status").asText()).isEqualTo("CLOSED");
+        assertThat(closed.path("history").size()).isEqualTo(6);
+        reviewer.post(path + "/decisions", reason, headers, 412);
+    }
+
+    @Test
+    void validatesCamtXmlAndReusesTheSameOriginalFile() throws Exception {
+        var operator = login("operator", OPERATOR_PASSWORD);
+        String fixture = "camt053/bank-2026-12-03.xml";
+        var response = operator.uploadFile("/bank-imports", fixture, "statementDate", LATER_REPORT, "format", "CAMT053");
+        var accepted = operator.json(response, 202);
+        assertThat(response.headers().firstValue("X-Import-Reused")).contains("false");
+        var imported = operator.await("/bank-imports", accepted);
+        assertThat(imported.path("origin").asText()).isEqualTo("CAMT053");
+        assertThat(imported.path("entryCount").asInt()).isEqualTo(1);
+
+        var replay = operator.uploadFile("/bank-imports", fixture, "statementDate", LATER_REPORT, "format", "CAMT053");
+        assertThat(replay.headers().firstValue("X-Import-Reused")).contains("true");
+        assertThat(operator.json(replay, 202).path("id").asText()).isEqualTo(accepted.path("id").asText());
+
+        var balance = operator.uploadFile("/bank-imports", "camt053/bank-2026-12-03-invalid-balance.xml",
+            "statementDate", LATER_REPORT, "format", "CAMT053");
+        var rejected = operator.await("/bank-imports", operator.json(balance, 202));
+        assertThat(rejected.path("entryCount").isNull()).isTrue();
+        assertThat(rejected.path("validationError").asText()).contains("kapanış bakiyesini");
+
+        var schema = operator.uploadFile("/bank-imports", FIRST_FIXTURE, "statementDate", FIRST_REPORT, "format", "CAMT053");
+        var malformed = operator.await("/bank-imports", operator.json(schema, 202));
+        assertThat(malformed.path("entryCount").isNull()).isTrue();
+        assertThat(malformed.path("validationError").asText()).contains("camt.053.001.14 XML doğrulaması");
     }
 
     private ApiSession login(String user, String password) throws Exception {
@@ -250,15 +327,44 @@ class SettlementDeskApiTest {
         }
 
         private JsonNode upload(String source, String date, String fixture) throws Exception {
+            return await("/imports", json(uploadFile("/imports", fixture, "source", source, "reportDate", date), 202));
+        }
+
+        private String bankStatement(String date, String fixture) throws Exception {
+            var received = json(uploadFile("/bank-imports", "bank/" + fixture, "statementDate", date), 202);
+            var imported = await("/bank-imports", received);
+            assertThat(imported.path("entryCount").isInt()).as("%s", imported).isTrue();
+            return imported.path("id").asText();
+        }
+
+        private HttpResponse<String> uploadFile(String endpoint, String fixture, String... fields) throws Exception {
             Path path = SAMPLES.resolve(fixture);
             String boundary = "fixture-" + UUID.randomUUID();
-            String body = formValue(boundary, "source", source) + formValue(boundary, "reportDate", date)
-                + "--" + boundary + "\r\n"
-                + "Content-Disposition: form-data; name=\"file\"; filename=\"" + path.getFileName() + "\"\r\n"
-                + "Content-Type: text/csv\r\n\r\n" + Files.readString(path) + "\r\n--" + boundary + "--\r\n";
-            var request = withCsrf("/imports").header("Content-Type", "multipart/form-data; boundary=" + boundary)
-                .POST(HttpRequest.BodyPublishers.ofString(body));
-            return await("/imports", json(send(request), 202));
+            var body = new StringBuilder();
+            for (int i = 0; i < fields.length; i += 2) {
+                body.append(formValue(boundary, fields[i], fields[i + 1]));
+            }
+            body.append("--").append(boundary).append("\r\n")
+                .append("Content-Disposition: form-data; name=\"file\"; filename=\"")
+                .append(path.getFileName()).append("\"\r\n")
+                .append("Content-Type: ").append(fixture.endsWith(".xml") ? "application/xml" : "text/csv")
+                .append("\r\n\r\n").append(Files.readString(path))
+                .append("\r\n--").append(boundary).append("--\r\n");
+            var request = withCsrf(endpoint).header("Content-Type", "multipart/form-data; boundary=" + boundary)
+                .POST(HttpRequest.BodyPublishers.ofString(body.toString()));
+            return send(request);
+        }
+
+        private JsonNode post(String endpoint, Map<String, ?> body, Map<String, String> headers, int status) throws Exception {
+            var request = withCsrf(endpoint).header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(body)));
+            headers.forEach(request::header);
+            return json(send(request), status);
+        }
+
+        private JsonNode bankCheck(String provider, String... statements) throws Exception {
+            var received = post("/bank-runs", Map.of("providerImportId", provider, "statementIds", List.of(statements)), Map.of(), 202);
+            return await("/bank-runs", received);
         }
 
         private JsonNode reconcile(String posId, List<String> providerIds) throws Exception {
@@ -276,9 +382,9 @@ class SettlementDeskApiTest {
         private JsonNode await(String collection, JsonNode received) throws Exception {
             String path = collection + "/" + received.path("id").asText();
             long deadline = System.nanoTime() + JOB_TIMEOUT.toNanos();
-            JsonNode current = received;
+            JsonNode current = json(get(path), 200);
             while (System.nanoTime() < deadline) {
-                String status = current.path("status").asText();
+                String status = current.path("run").path("status").asText(current.path("status").asText());
                 if (status.equals("COMPLETED")) {
                     return current;
                 }

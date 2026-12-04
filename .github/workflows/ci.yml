@@ -35,8 +35,24 @@ jobs:
           distribution: temurin
           java-version: '25'
           cache: maven
-          cache-dependency-path: backend/pom.xml
+          cache-dependency-path: |
+            backend/pom.xml
+            legacy-soap/pom.xml
       - run: ./mvnw --batch-mode verify
+      - run: ./backend/mvnw --batch-mode -f legacy-soap/pom.xml verify
+        working-directory: .
+
+  bank-rest:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: bank-rest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: bank-rest/global.json
+      - run: dotnet test SettlementDesk.Bank.Tests
 
   frontend:
     runs-on: ubuntu-latest
@@ -57,7 +73,11 @@ jobs:
       - run: npm run build
 
   integration:
-    needs: [backend, frontend]
+    needs: [backend, frontend, bank-rest]
+    env:
+      APP_INTEGRATION_SOAP_URL: http://legacy-soap:8081/ws
+      APP_INTEGRATION_BANK_URL: http://bank-rest:5080
+      SETTLEMENT_E2E_INTEGRATIONS: '1'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -66,7 +86,7 @@ jobs:
           node-version: '24'
           cache: npm
           cache-dependency-path: frontend/package-lock.json
-      - run: docker compose --env-file .env.example up --build --wait --wait-timeout 180
+      - run: docker compose --env-file .env.example --profile integrations up --build --wait --wait-timeout 180
       - run: npm ci
         working-directory: frontend
       - run: npx playwright install --with-deps chromium
@@ -74,7 +94,7 @@ jobs:
       - run: npm run test:e2e
         working-directory: frontend
       - if: failure()
-        run: docker compose --env-file .env.example logs --no-color
+        run: docker compose --env-file .env.example --profile integrations logs --no-color
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
@@ -82,4 +102,4 @@ jobs:
           path: frontend/test-results
           if-no-files-found: ignore
       - if: always()
-        run: docker compose --env-file .env.example down
+        run: docker compose --env-file .env.example --profile integrations down

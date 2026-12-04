@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { ArrowRight, ArrowUpRight, ClipboardList, FileUp, History, LayoutGrid, LogOut, ScanLine, ShieldCheck } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, ClipboardList, FileUp, History, Landmark, LayoutGrid, LogOut, ScanLine, ShieldCheck } from 'lucide-react';
 import { api, ApiError } from './api';
 import type { Session } from './model';
 import { Brand, Link, Notice, Waiting, messageOf, navigate, useLocation } from './ui';
+import { BankCasePage, BankImportPage, BankPage, BankRunPage } from './bank';
 import { CaseDetail, CasesPage, HistoryPage, HomePage, ImportsPage, NewRunPage, RunDetail, UploadDetail } from './pages';
 
 function Login({ onSession }: { onSession: (session: Session) => void }) {
@@ -57,6 +58,7 @@ function Login({ onSession }: { onSession: (session: Session) => void }) {
 const menu = [
   { path: '/', label: 'Genel bakış', icon: LayoutGrid },
   { path: '/imports', label: 'Dosya yükleme', icon: FileUp },
+  { path: '/bank', label: 'Banka doğrulaması', icon: Landmark },
   { path: '/cases', label: 'Fark inceleme', icon: ClipboardList },
   { path: '/history', label: 'İşlem geçmişi', icon: History },
 ];
@@ -80,9 +82,14 @@ function Workspace({ session, onLogout }: { session: Session; onLogout: () => Pr
     }
   }
 
+  const reused = new URLSearchParams(search).get('reused') === '1';
   let content;
   if (pathname === '/imports') content = <ImportsPage canWrite={canWrite} />;
-  else if (pathname.startsWith('/imports/')) content = <UploadDetail key={pathname} id={pathname.slice(9)} reviewer={reviewer} />;
+  else if (pathname.startsWith('/imports/')) content = <UploadDetail key={pathname} id={pathname.slice(9)} reviewer={reviewer} reused={reused} />;
+  else if (pathname === '/bank') content = <BankPage key={location} canWrite={canWrite} search={search} />;
+  else if (pathname.startsWith('/bank/imports/')) content = <BankImportPage key={pathname} id={pathname.slice(14)} reviewer={reviewer} reused={reused} />;
+  else if (pathname.startsWith('/bank/runs/')) content = <BankRunPage key={pathname} id={pathname.slice(11)} reviewer={reviewer} />;
+  else if (pathname.startsWith('/bank/cases/')) content = <BankCasePage key={pathname} id={pathname.slice(12)} reviewer={reviewer} />;
   else if (pathname === '/cases') content = <CasesPage key={search} search={search} />;
   else if (pathname.startsWith('/cases/')) content = <CaseDetail key={pathname} id={pathname.slice(7)} reviewer={reviewer} />;
   else if (pathname === '/history') content = <HistoryPage />;

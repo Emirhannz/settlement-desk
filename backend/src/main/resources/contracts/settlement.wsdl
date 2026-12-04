@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<wsdl:definitions xmlns:wsdl="http://schemas.xmlsoap.org/wsdl/"
+    xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/" xmlns:xs="http://www.w3.org/2001/XMLSchema"
+    xmlns:tns="urn:settlement-desk:provider:v1" targetNamespace="urn:settlement-desk:provider:v1">
+  <wsdl:types><xs:schema><xs:import namespace="urn:settlement-desk:provider:v1" schemaLocation="settlementTypes.xsd"/></xs:schema></wsdl:types>
+  <wsdl:message name="GetSettlementReportRequest"><wsdl:part name="parameters" element="tns:GetSettlementReportRequest"/></wsdl:message>
+  <wsdl:message name="GetSettlementReportResponse"><wsdl:part name="parameters" element="tns:GetSettlementReportResponse"/></wsdl:message>
+  <wsdl:portType name="SettlementPort">
+    <wsdl:operation name="GetSettlementReport">
+      <wsdl:input message="tns:GetSettlementReportRequest"/>
+      <wsdl:output message="tns:GetSettlementReportResponse"/>
+    </wsdl:operation>
+  </wsdl:portType>
+  <wsdl:binding name="SettlementBinding" type="tns:SettlementPort">
+    <soap:binding style="document" transport="http://schemas.xmlsoap.org/soap/http"/>
+    <wsdl:operation name="GetSettlementReport">
+      <soap:operation soapAction="urn:settlement-desk:provider:v1:GetSettlementReport"/>
+      <wsdl:input><soap:body use="literal"/></wsdl:input>
+      <wsdl:output><soap:body use="literal"/></wsdl:output>
+    </wsdl:operation>
+  </wsdl:binding>
+  <wsdl:service name="SettlementProvider">
+    <wsdl:port name="SettlementSoap" binding="tns:SettlementBinding">
+      <soap:address location="http://127.0.0.1:8081/ws"/>
+    </wsdl:port>
+  </wsdl:service>
+</wsdl:definitions>

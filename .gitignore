@@ -3,6 +3,10 @@ target/
 *.class
 *.log
 
+# .NET
+bank-rest/**/bin/
+bank-rest/**/obj/
+
 # React and Node.js
 node_modules/
 dist/

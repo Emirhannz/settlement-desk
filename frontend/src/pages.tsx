@@ -29,7 +29,7 @@ const importsActive = (items: ImportRecord[]) => items.some(({ status }) => jobA
 const runsActive = (items: RunRecord[]) => items.some(({ status }) => jobActive(status));
 const oneJobActive = (item: { status: ImportRecord['status'] }) => jobActive(item.status);
 
-function LoadError({ error, refresh }: { error: string; refresh: () => void }) {
+export function LoadError({ error, refresh }: { error: string; refresh: () => void }) {
   return <div className="load-error"><Notice>{error}</Notice><button className="button secondary small" onClick={refresh} type="button"><RefreshCw size={15} aria-hidden="true" /> Tekrar dene</button></div>;
 }
 
@@ -51,7 +51,7 @@ function StatCards({ run, reviewMetric }: { run?: RunRecord; reviewMetric?: { la
   </div>)}</div>;
 }
 
-function Table({ headers, children }: { headers: string[]; children: ReactNode }) {
+export function Table({ headers, children }: { headers: string[]; children: ReactNode }) {
   return <div className="table-scroll"><table><thead><tr>{headers.map((header) => <th key={header} scope="col">{header}</th>)}</tr></thead><tbody>{children}</tbody></table></div>;
 }
 
@@ -93,12 +93,18 @@ export function HomePage({ canWrite }: { canWrite: boolean }) {
   </>;
 }
 
+function ImportStatus({ record }: { record: ImportRecord }) {
+  return record.status === 'COMPLETED' && record.rejectedRows > 0
+    ? <span className="badge badge-failed">Mutabakata uygun değil</span>
+    : <JobBadge status={record.status} />;
+}
+
 function ImportsTable({ imports }: { imports: ImportRecord[] }) {
   if (!imports.length) return <Empty title="Henüz yüklenen dosya yok">Bir kasa veya sağlayıcı CSV dosyasıyla başlayın.</Empty>;
   return <Table headers={['Dosya', 'Kaynak', 'Rapor tarihi', 'Satır', 'Durum', 'Ayrıntı']}>{imports.map((record) => <tr key={record.id}>
     <td className="cell-main file-cell"><FileText size={16} aria-hidden="true" /><span>{record.filename}</span></td>
-    <td>{sourceLabel(record.source)}</td><td>{formatDate(record.reportDate)}</td><td>{record.totalRows ?? 0}</td>
-    <td><JobBadge status={record.status} /></td>
+    <td>{sourceLabel(record.source)} · {record.origin ?? 'CSV'}</td><td>{formatDate(record.reportDate)}</td><td>{record.totalRows ?? 0}</td>
+    <td><ImportStatus record={record} /></td>
     <td><Link to={`/imports/${record.id}`} className="row-arrow" label={`${record.filename} ayrıntısı`}><ArrowRight size={17} aria-hidden="true" /></Link></td>
   </tr>)}</Table>;
 }
@@ -106,6 +112,9 @@ function ImportsTable({ imports }: { imports: ImportRecord[] }) {
 export function ImportsPage({ canWrite }: { canWrite: boolean }) {
   const queryClient = useQueryClient();
   const imports = useDataQuery(keys.imports.list, api.imports, { hasActiveWork: importsActive });
+  const integrations = useDataQuery(['integrations'], api.integrations, { enabled: canWrite });
+  const [soapBusy, setSoapBusy] = useState(false);
+  const [soapError, setSoapError] = useState('');
   const [source, setSource] = useState<Source>('POS');
   const [file, setFile] = useState<File>();
   const [busy, setBusy] = useState(false);
@@ -119,12 +128,25 @@ export function ImportsPage({ canWrite }: { canWrite: boolean }) {
     setError('');
     setBusy(true);
     try {
-      const created = await api.upload(file, source, String(data.get('reportDate')));
-      queryClient.setQueryData(keys.imports.detail(created.id), created);
-      void queryClient.invalidateQueries({ queryKey: keys.imports.list });
-      navigate(`/imports/${created.id}`);
+      openImport(await api.upload(file, source, String(data.get('reportDate'))));
     } catch (failure) { setError(messageOf(failure)); }
     finally { setBusy(false); }
+  }
+
+  function openImport({ item, reused }: { item: ImportRecord; reused: boolean }) {
+    queryClient.setQueryData(keys.imports.detail(item.id), item);
+    void queryClient.invalidateQueries({ queryKey: keys.imports.list });
+    navigate(`/imports/${item.id}${reused ? '?reused=1' : ''}`);
+  }
+
+  async function pullSoap(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const date = String(new FormData(event.currentTarget).get('soapDate'));
+    setSoapError('');
+    setSoapBusy(true);
+    try { openImport(await api.pullProvider(date)); }
+    catch (failure) { setSoapError(messageOf(failure)); }
+    finally { setSoapBusy(false); }
   }
 
   return <>
@@ -151,13 +173,20 @@ export function ImportsPage({ canWrite }: { canWrite: boolean }) {
         <button className="button primary" type="submit" disabled={busy || !file}><FileUp size={16} aria-hidden="true" /> {busy ? 'Yükleniyor…' : 'Dosyayı yükle'}</button>
       </form>
     </Panel>}
+    {canWrite && integrations.data?.soap && <Panel title="SOAP sağlayıcı raporu">
+      <form className="panel-body upload-form" onSubmit={pullSoap}>
+        <div><label htmlFor="soapDate">SOAP tarihi</label><input id="soapDate" name="soapDate" type="date" required /></div>
+        {soapError && <Notice>{soapError}</Notice>}
+        <button className="button secondary" type="submit" disabled={soapBusy}>{soapBusy ? 'Rapor alınıyor…' : 'SOAP raporunu al'}</button>
+      </form>
+    </Panel>}
     <Panel title="Yüklenen dosyalar">
       {imports.error ? <LoadError {...imports} error={imports.error} /> : !imports.data ? <Waiting /> : <ImportsTable imports={newestFirst(imports.data)} />}
     </Panel>
   </>;
 }
 
-function RetryJob({ status, retry, refresh }: {
+export function RetryJob({ status, retry, refresh }: {
   status: ImportRecord['status'];
   retry: () => Promise<unknown>;
   refresh: () => void;
@@ -185,7 +214,7 @@ function RetryJob({ status, retry, refresh }: {
   </div>;
 }
 
-export function UploadDetail({ id, reviewer }: { id: Id; reviewer: boolean }) {
+export function UploadDetail({ id, reviewer, reused }: { id: Id; reviewer: boolean; reused: boolean }) {
   const queryClient = useQueryClient();
   const record = useDataQuery(keys.imports.detail(id), (signal) => api.import(id, signal), { hasActiveWork: oneJobActive });
   const item = record.data;
@@ -199,13 +228,14 @@ export function UploadDetail({ id, reviewer }: { id: Id; reviewer: boolean }) {
   }
   return <>
     <Link to="/imports" className="plain-link back-link"><ArrowLeft size={16} aria-hidden="true" /> Dosyalar</Link>
-    <PageHeading eyebrow="İçe aktarma" title={item?.filename ?? 'Dosya ayrıntısı'} description={item ? `${sourceLabel(item.source)} · ${formatDate(item.reportDate)}` : 'Dosyanın durumu ve satır sonuçları.'}
+    <PageHeading eyebrow="İçe aktarma" title={item?.filename ?? 'Dosya ayrıntısı'} description={item ? `${sourceLabel(item.source)} · ${item.origin ?? 'CSV'} · ${formatDate(item.reportDate)}` : 'Dosyanın durumu ve satır sonuçları.'}
       actions={item && canReconcileImport(item) && <Link to="/runs/new" className="button primary"><Plus size={16} aria-hidden="true" /> Yeni mutabakat</Link>} />
+    {reused && <Notice positive>Bu dosya zaten yüklenmişti. Önceki sonuç açıldı.</Notice>}
     {record.error ? <LoadError {...record} error={record.error} /> : !item ? <Waiting /> : <>
-      <Panel title="İşleme durumu" actions={<JobBadge status={item.status} />}>
+      <Panel title={item.status === 'COMPLETED' && item.rejectedRows > 0 ? "Kontrol tamamlandı" : "İşleme durumu"} actions={<ImportStatus record={item} />}>
         <div className="panel-body">
           <dl className="metrics">
-            {[['Toplam satır', item.totalRows], ['Kabul edilen', item.acceptedRows], ['Reddedilen', item.rejectedRows], ['Tekrar eden', item.duplicateRows]].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value ?? 0}</dd></div>)}
+            {[['Toplam satır', item.totalRows], ['Kabul edilen', item.acceptedRows], ['Reddedilen', item.rejectedRows], ['Tekrar eden', item.duplicateRows], ['Karantinaya alınan geçerli satır', Math.max(0, item.totalRows - item.acceptedRows - item.rejectedRows - item.duplicateRows)]].filter(([label, value]) => label !== 'Karantinaya alınan geçerli satır' || value).map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value ?? 0}</dd></div>)}
           </dl>
           {item.error && <Notice>{item.error}</Notice>}
           {item.status === 'COMPLETED' && item.rejectedRows > 0 && <Notice>Bu dosyada reddedilen satırlar var. Düzeltip yeni dosya yükledikten sonra mutabakat çalıştırabilirsiniz.</Notice>}
@@ -320,6 +350,7 @@ export function RunDetail({ id, reviewer, canWrite }: { id: Id; reviewer: boolea
           {run.error && <Notice>{run.error}</Notice>}
           {reviewer && <RetryJob status={run.status} retry={retryRun} refresh={result.refresh} />}
           {jobActive(run.status) && <Waiting />}
+          {canWrite && run.status === 'COMPLETED' && run.providerImportIds?.[0] && <Link className="button secondary" to={`/bank?provider=${run.providerImportIds[0]}`}>Bankada kontrol et</Link>}
           {run.status === 'COMPLETED' && <Link to={`/cases?runId=${run.id}`} className="button primary"><ListFilter size={16} aria-hidden="true" /> Bu çalıştırmanın farkları</Link>}
         </div>
       </Panel>
