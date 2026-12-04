@@ -1,0 +1,2 @@
+schemaVersion,merchantId,branchCode,movementId,paymentReference,originalPaymentReference,type,occurredAt,amountMinor,currency
+1,DEMO,CANKAYA,C-0001,ODEME-1001,,SALE,2026-12-01T09:25:00+03:00,5000001,TRY

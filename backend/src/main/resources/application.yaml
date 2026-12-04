@@ -1,0 +1,40 @@
+spring:
+  application:
+    name: settlement-desk
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/settlement}
+    username: ${SPRING_DATASOURCE_USERNAME:settlement}
+    password: ${SPRING_DATASOURCE_PASSWORD:settlement}
+    hikari:
+      maximum-pool-size: 10
+  batch:
+    job:
+      enabled: false
+    jdbc:
+      initialize-schema: never
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  servlet:
+    multipart:
+      max-file-size: 50MB
+      max-request-size: 51MB
+server:
+  error:
+    include-message: never
+  servlet:
+    session:
+      cookie:
+        same-site: lax
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+app:
+  raw-dir: ${APP_RAW_DIR:./data/raw}
+  operator-password: ${APP_OPERATOR_PASSWORD}
+  reviewer-password: ${APP_REVIEWER_PASSWORD}
+  worker-delay: 750
+  chunk-size: 500

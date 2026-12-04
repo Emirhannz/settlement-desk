@@ -1,0 +1,2 @@
+schemaVersion,merchantId,branchCode,movementId,paymentReference,originalPaymentReference,type,occurredAt,amountMinor,currency
+1,DEMO,CANKAYA,EDGE-POS-001,EDGE-EXPECTED-750,,SALE,2026-12-05T12:00:00+03:00,75000,TRY

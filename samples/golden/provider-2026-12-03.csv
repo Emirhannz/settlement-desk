@@ -1,0 +1,3 @@
+schemaVersion,merchantId,branchCode,movementId,paymentReference,originalPaymentReference,type,occurredAt,amountMinor,currency,payoutId
+1,DEMO,CANKAYA,P-4821,ODEME-4821,,SALE,2026-12-01T22:55:00+03:00,75000,TRY,HAKEDIS-20261203
+1,DEMO,,P-T002,,,PAYOUT,2026-12-03T08:00:00+03:00,75000,TRY,HAKEDIS-20261203

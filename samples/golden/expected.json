@@ -1,0 +1,32 @@
+{
+  "currency": "TRY",
+  "posReportDate": "2026-12-01",
+  "fixturePolicy": {
+    "zone": "Europe/Istanbul",
+    "cutoffExclusive": "23:00:00",
+    "firstPayoutFeeMinor": 150000
+  },
+  "firstPayout": {
+    "id": "HAKEDIS-20261202",
+    "reportDate": "2026-12-02",
+    "posSalesMinor": 10000000,
+    "providerSalesMinor": 9925000,
+    "refundMinor": 300000,
+    "feeMinor": 150000,
+    "expectedNetMinor": 9550000,
+    "computedProviderNetMinor": 9475000,
+    "reportedNetMinor": 9475000,
+    "expectedMinusReportedMinor": 75000,
+    "matchedMovements": 4,
+    "openMovements": 1,
+    "missingReference": "ODEME-4821"
+  },
+  "nextPayout": {
+    "id": "HAKEDIS-20261203",
+    "reportDate": "2026-12-03",
+    "newEvidenceReference": "ODEME-4821",
+    "reportedNetMinor": 75000,
+    "historicalVarianceMinor": 75000,
+    "cumulativeReportedNetMinor": 9550000
+  }
+}

@@ -1,0 +1,3 @@
+schemaVersion,merchantId,branchCode,movementId,paymentReference,originalPaymentReference,type,occurredAt,amountMinor,currency,payoutId
+1,DEMO,CANKAYA,EDGE-PSP-001,EDGE-OTHER-750,,SALE,2026-12-05T12:00:00+03:00,75000,TRY,EDGE-PAYOUT-20261206
+1,DEMO,,EDGE-PSP-002,,,PAYOUT,2026-12-06T08:00:00+03:00,75000,TRY,EDGE-PAYOUT-20261206

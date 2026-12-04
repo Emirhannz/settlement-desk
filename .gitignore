@@ -8,11 +8,16 @@ node_modules/
 dist/
 dist-ssr/
 coverage/
+playwright-report/
+test-results/
 
-# Local configuration
+# Local configuration and generated data
 .env
 .env.*
 !.env.example
+__pycache__/
+samples/generated/
+backend/data/
 
 # Editor and operating system files
 .idea/
