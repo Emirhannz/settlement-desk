@@ -121,3 +121,5 @@ Entegrasyon modu yerelde SOAP sözleşmesini [8081/ws/settlement.wsdl](http://12
 - **Tarayıcı testi.** Servisleri temiz bir demo veritabanıyla başlatın. `frontend/` altında bir kez `npx playwright install chromium` çalıştırın. Ardından `SETTLEMENT_E2E_INTEGRATIONS=1 PLAYWRIGHT_BASE_URL=http://127.0.0.1:5173 npm run test:e2e` komutunu kullanın. Docker ile varsayılan adres 8080 portudur.
 
 [GitHub Actions iş akışı](.github/workflows/ci.yml) · [Test ve kurtarma adımları](docs/operations.md) · [Yerel performans ölçümleri](docs/benchmark-results.md)
+
+[Kubernetes CI laboratuvarı](docs/kubernetes-ci.md)

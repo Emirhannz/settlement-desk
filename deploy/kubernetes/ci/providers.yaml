@@ -1,0 +1,92 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: legacy-soap
+spec:
+  selector:
+    app: legacy-soap
+  ports:
+    - name: http
+      port: 8081
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: legacy-soap
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: legacy-soap
+  template:
+    metadata:
+      labels:
+        app: legacy-soap
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: legacy-soap
+          image: settlement-ci-legacy-soap:latest
+          imagePullPolicy: Never
+          ports:
+            - name: http
+              containerPort: 8081
+          env:
+            - name: LEGACY_BIND_ADDRESS
+              value: 0.0.0.0
+          readinessProbe:
+            httpGet:
+              path: /ws/settlement.wsdl
+              port: http
+            periodSeconds: 3
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              memory: 512Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: bank-rest
+spec:
+  selector:
+    app: bank-rest
+  ports:
+    - name: http
+      port: 5080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: bank-rest
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: bank-rest
+  template:
+    metadata:
+      labels:
+        app: bank-rest
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: bank-rest
+          image: settlement-ci-bank-rest:latest
+          imagePullPolicy: Never
+          ports:
+            - name: http
+              containerPort: 5080
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 3
+          resources:
+            requests:
+              cpu: 100m
+              memory: 96Mi
+            limits:
+              memory: 384Mi

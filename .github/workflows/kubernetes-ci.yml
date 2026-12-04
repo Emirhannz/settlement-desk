@@ -1,0 +1,124 @@
+name: Kubernetes CI lab
+
+on:
+  push:
+    branches: [kubernetes-ci]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: settlement-kubernetes-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  kind-integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      SETTLEMENT_E2E_INTEGRATIONS: '1'
+      PLAYWRIGHT_BASE_URL: http://127.0.0.1:18080
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Build the existing demo images
+        run: |
+          docker compose --env-file .env.example --project-name settlement-ci --profile integrations build
+          docker pull postgres:18.7
+
+      - name: Create a disposable Kubernetes cluster
+        uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
+        with:
+          version: v0.33.0
+          kubectl_version: v1.37.1
+          cluster_name: settlement-ci
+          node_image: kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
+          wait: 120s
+
+      - name: Load images and deploy the isolated test application
+        shell: bash
+        run: |
+          kind load docker-image --name settlement-ci \
+            settlement-ci-backend:latest settlement-ci-frontend:latest \
+            settlement-ci-legacy-soap:latest settlement-ci-bank-rest:latest postgres:18.7
+
+          kube=(kubectl --context kind-settlement-ci --namespace settlement-ci)
+          "${kube[@]}" apply -f deploy/kubernetes/ci/namespace.yaml
+          source ./.env.example
+          "${kube[@]}" create secret generic settlement-test-credentials \
+            --from-literal=postgres-user="$POSTGRES_USER" \
+            --from-literal=postgres-password="$POSTGRES_PASSWORD" \
+            --from-literal=operator-password="$APP_OPERATOR_PASSWORD" \
+            --from-literal=reviewer-password="$APP_REVIEWER_PASSWORD"
+          "${kube[@]}" apply --dry-run=server -k deploy/kubernetes/ci
+          "${kube[@]}" apply -k deploy/kubernetes/ci
+          "${kube[@]}" rollout status statefulset/postgres --timeout=180s
+          for deployment in legacy-soap bank-rest backend frontend; do
+            "${kube[@]}" rollout status "deployment/$deployment" --timeout=240s
+          done
+          "${kube[@]}" wait --for=jsonpath='{.status.phase}'=Bound \
+            pvc/raw-imports pvc/postgres-data-postgres-0 --timeout=45s
+          "${kube[@]}" get pods,services,pvc
+
+      - name: Install the browser test dependencies
+        working-directory: frontend
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: Test the UI and verify persistence after backend Pod replacement
+        shell: bash
+        run: |
+          set -a
+          source ./.env.example
+          set +a
+          kubectl --context kind-settlement-ci --namespace settlement-ci port-forward \
+            --address 127.0.0.1 service/frontend 18080:8080 > "$RUNNER_TEMP/settlement-port-forward.log" 2>&1 &
+          forward_pid=$!
+          trap 'kill "$forward_pid" 2>/dev/null || true' EXIT
+          curl --fail --silent --show-error --retry 15 --retry-connrefused --retry-delay 1 \
+            --max-time 3 "$PLAYWRIGHT_BASE_URL/api/v1/auth/csrf" >/dev/null
+
+          npm --prefix frontend run test:e2e
+          python3 scripts/verify_kubernetes_recovery.py "$PLAYWRIGHT_BASE_URL"
+
+          {
+            printf '## Settlement Desk Kubernetes doğrulaması\n\n'
+            printf -- '- Dört Playwright senaryosu geçici kind kümesinde geçti.\n'
+            printf -- '- Backend Pod değişiminden sonra mutabakat sonucu ve ham dosya korundu.\n'
+            printf -- '- Aynı kasa dosyasının tekrar yüklenmesi önceki içe aktarma kimliğini döndürdü.\n'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Collect test diagnostics
+        if: failure()
+        shell: bash
+        run: |
+          diagnostics="$RUNNER_TEMP/settlement-kubernetes"
+          mkdir -p "$diagnostics"
+          kube=(kubectl --context kind-settlement-ci --namespace settlement-ci)
+          "${kube[@]}" get all,pvc -o wide > "$diagnostics/resources.txt" 2>&1 || true
+          "${kube[@]}" describe pods,pvc > "$diagnostics/describe.txt" 2>&1 || true
+          "${kube[@]}" get events --sort-by=.lastTimestamp > "$diagnostics/events.txt" 2>&1 || true
+          for deployment in backend frontend legacy-soap bank-rest; do
+            "${kube[@]}" logs "deployment/$deployment" --all-containers=true --tail=300 \
+              > "$diagnostics/$deployment.log" 2>&1 || true
+          done
+          "${kube[@]}" logs statefulset/postgres --tail=300 > "$diagnostics/postgres.log" 2>&1 || true
+          if [[ -f "$RUNNER_TEMP/settlement-port-forward.log" ]]; then
+            cp "$RUNNER_TEMP/settlement-port-forward.log" "$diagnostics/"
+          fi
+      - name: Upload test diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kubernetes-test-diagnostics
+          path: |
+            ${{ runner.temp }}/settlement-kubernetes
+            frontend/test-results
+          retention-days: 7
+          if-no-files-found: ignore

@@ -1,0 +1,121 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: raw-imports
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: backend
+spec:
+  selector:
+    app: backend
+  ports:
+    - name: http
+      port: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend
+spec:
+  replicas: 1
+  # Startup recovery assumes the previous worker has stopped.
+  strategy:
+    type: Recreate
+  progressDeadlineSeconds: 240
+  selector:
+    matchLabels:
+      app: backend
+  template:
+    metadata:
+      labels:
+        app: backend
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        - name: prepare-raw-storage
+          image: settlement-ci-backend:latest
+          imagePullPolicy: Never
+          command: ["sh", "-ec", "chown app:app /data/raw"]
+          securityContext:
+            runAsUser: 0
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+              add: [CHOWN]
+          volumeMounts:
+            - name: raw-imports
+              mountPath: /data/raw
+      containers:
+        - name: backend
+          image: settlement-ci-backend:latest
+          imagePullPolicy: Never
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: SPRING_DATASOURCE_URL
+              value: jdbc:postgresql://postgres:5432/settlement
+            - name: SPRING_DATASOURCE_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: settlement-test-credentials
+                  key: postgres-user
+            - name: SPRING_DATASOURCE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: settlement-test-credentials
+                  key: postgres-password
+            - name: APP_OPERATOR_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: settlement-test-credentials
+                  key: operator-password
+            - name: APP_REVIEWER_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: settlement-test-credentials
+                  key: reviewer-password
+            - name: APP_RAW_DIR
+              value: /data/raw
+            - name: APP_INTEGRATION_SOAP_URL
+              value: http://legacy-soap:8081/ws
+            - name: APP_INTEGRATION_BANK_URL
+              value: http://bank-rest:5080
+          startupProbe:
+            httpGet:
+              path: /actuator/health
+              port: http
+            periodSeconds: 2
+            failureThreshold: 90
+          readinessProbe:
+            httpGet:
+              path: /actuator/health
+              port: http
+            periodSeconds: 3
+          resources:
+            requests:
+              cpu: 200m
+              memory: 384Mi
+            limits:
+              memory: 1Gi
+          volumeMounts:
+            - name: raw-imports
+              mountPath: /data/raw
+      volumes:
+        - name: raw-imports
+          persistentVolumeClaim:
+            claimName: raw-imports
